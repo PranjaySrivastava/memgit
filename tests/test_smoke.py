@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from backend.api.main import app, health_check
+from backend.cli.main import app as cli_app
 
 
 def test_health_endpoint() -> None:
@@ -25,3 +26,8 @@ def test_bad_doc_fixtures_exist() -> None:
     ]
     for name in expected:
         assert (fixture_dir / name).is_file(), f"Missing fixture: {name}"
+
+
+def test_cli_app_registered() -> None:
+    """Typer CLI app is initialized with memgit name."""
+    assert cli_app.info.name == "memgit"
