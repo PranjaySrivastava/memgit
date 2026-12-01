@@ -1,0 +1,4 @@
+INTERNAL FINANCE AUDIT MEMO - Q4 2026
+Confirmed during annual vendor audit:
+- Acme Cloud Services settlement remains routed to Primary Settlement Bank Account: ACC-1042-TRUST.
+- Invoices above $5,000 require dual CFO approval.

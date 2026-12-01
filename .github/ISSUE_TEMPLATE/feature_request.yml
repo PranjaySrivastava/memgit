@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new feature or improvement for MemGit
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Feature Description
+      description: What would you like to add or improve?
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case & Impact
+      description: How does this improve security, provenance, or UX?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Implementation
+      description: Optional notes on API, CLI, or UI changes.

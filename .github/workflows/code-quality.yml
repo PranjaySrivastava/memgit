@@ -1,0 +1,111 @@
+name: Code Quality & Security Scanning
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks CLI (Zero-Token)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o gitleaks.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+          chmod +x gitleaks
+          ./gitleaks detect --source . --verbose --no-banner
+
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Audit Python dependencies (pip-audit)
+        run: |
+          if [ -f "requirements.txt" ]; then
+            python -m venv /tmp/.audit-venv
+            /tmp/.audit-venv/bin/pip install --upgrade pip
+            /tmp/.audit-venv/bin/pip install -r requirements.txt pip-audit
+            /tmp/.audit-venv/bin/pip-audit
+          else
+            echo "No requirements.txt yet; skipping pip-audit."
+          fi
+
+      - name: Audit Frontend dependencies (npm audit)
+        run: |
+          if [ -f "frontend/package-lock.json" ]; then
+            cd frontend && npm audit --audit-level=high
+          else
+            echo "No frontend/package-lock.json yet; skipping npm audit."
+          fi
+
+  detect-languages:
+    name: Detect Languages for CodeQL
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set_matrix.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build CodeQL language matrix
+        id: set_matrix
+        run: |
+          langs=()
+          if find . -maxdepth 4 -name "*.py" -not -path "./.git/*" | grep -q .; then
+            langs+=('"python"')
+          fi
+          if find frontend -maxdepth 4 \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \) 2>/dev/null | grep -q .; then
+            langs+=('"javascript-typescript"')
+          fi
+          if [ ${#langs[@]} -eq 0 ]; then
+            echo "matrix={\"language\":[]}" >> "$GITHUB_OUTPUT"
+          else
+            joined=$(IFS=,; echo "${langs[*]}")
+            echo "matrix={\"language\":[$joined]}" >> "$GITHUB_OUTPUT"
+          fi
+
+  codeql:
+    name: CodeQL Analysis (${{ matrix.language }})
+    needs: detect-languages
+    if: ${{ needs.detect-languages.outputs.matrix != '{"language":[]}' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.detect-languages.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3

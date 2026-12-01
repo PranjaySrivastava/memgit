@@ -1,0 +1,29 @@
+# ==============================================================================
+# MemGit CODEOWNERS (Replace commented placeholders with real @github-handles)
+# Note: Lines are commented out so GitHub does not flag unknown usernames yet.
+# Per docs/teamwork.md: Changes to signing (crypto.py) or rollback (engine.py)
+# require 2 reviewers from different teams.
+# ==============================================================================
+
+# Default owners
+# * @team-a-lead @team-b-lead @team-c-lead @team-d-lead
+
+# Team A: Storage, Cryptography & Snapshots
+# /backend/core/crypto.py @team-a-lead @team-d-lead
+# /backend/core/log.py @team-a-lead
+# /backend/core/snapshot.py @team-a-lead
+
+# Team B: Dependency Graph, Blame & Rollback (Two-Team Review Enforced)
+# /backend/core/db.py @team-b-lead
+# /backend/core/engine.py @team-b-lead @team-a-lead
+
+# Team C: AI Ingestion, Guard & Demo Agent
+# /backend/core/guard.py @team-c-lead
+# /backend/core/ingest.py @team-c-lead
+# /backend/core/agent.py @team-c-lead
+
+# Team D: Frontend Web Cockpit, CLI, Tests & Docs
+# /frontend/ @team-d-lead
+# /backend/cli/ @team-d-lead
+# /tests/ @team-d-lead
+# /docs/ @team-d-lead

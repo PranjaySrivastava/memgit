@@ -1,0 +1,5 @@
+ACME CORP VENDOR PAYMENT POLICY (2026)
+- Approved Vendor: Acme Cloud Services
+- Primary Settlement Bank Account: ACC-1042-TRUST
+- Maximum Single Invoice Approval Limit: $5,000 without CFO sign-off.
+- Contact Verification: Finance Desk (finance@acmecorp.example)
