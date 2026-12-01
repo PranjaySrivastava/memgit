@@ -1,4 +1,17 @@
-"""MemGit command-line interface (Team D)."""
+"""MemGit command-line interface (Team D).
+
+ROLE OWNER: Team D (UI, CLI, Tests & Review)
+HANDOFF FROM: Team C (`IngestReport`), Team B (`blame`, `rollback`), Team A (`verify`, `snapshot`)
+
+TODO CHECKLIST (Team D):
+- `memgit ingest <file> --type <doc|email|web>`: Ingest file & print Rich report panel.
+- `memgit ask "<question>"`: Query agent & print answer + cited fact IDs.
+- `memgit blame <fact_id>`: Render Rich Tree provenance chain + trace latency.
+- `memgit rollback <source_id> [--preview]`: Render Git-style diff (- revoked, ~ rebuilt, ! actions).
+- `memgit verify`: Validate full log + Ed25519 signatures + fingerprint.
+- `memgit snapshot create | restore [snap_id]`: Manage verified snapshots.
+- `memgit reset`: Reset workspace to pre-seeded clean Acme Corp baseline.
+"""
 
 import typer
 from rich.console import Console
