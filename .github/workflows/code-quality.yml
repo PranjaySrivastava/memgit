@@ -46,7 +46,7 @@ jobs:
         run: |
           if [ -f "requirements.txt" ]; then
             python -m venv /tmp/.audit-venv
-            /tmp/.audit-venv/bin/pip install --upgrade pip
+            /tmp/.audit-venv/bin/pip install --upgrade pip setuptools
             /tmp/.audit-venv/bin/pip install -r requirements.txt pip-audit
             /tmp/.audit-venv/bin/pip-audit
           else
