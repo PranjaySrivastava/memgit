@@ -1,29 +1,35 @@
 # ==============================================================================
-# MemGit CODEOWNERS (Replace commented placeholders with real @github-handles)
-# Note: Lines are commented out so GitHub does not flag unknown usernames yet.
+# MemGit CODEOWNERS
+# Order matters: the LAST matching pattern takes precedence.
 # Per docs/teamwork.md: Changes to signing (crypto.py) or rollback (engine.py)
 # require 2 reviewers from different teams.
 # ==============================================================================
 
-# Default owners
-# * @team-a-lead @team-b-lead @team-c-lead @team-d-lead
-
-# Team A: Storage, Cryptography & Snapshots
-# /backend/core/crypto.py @team-a-lead @team-d-lead
-# /backend/core/log.py @team-a-lead
-# /backend/core/snapshot.py @team-a-lead
-
-# Team B: Dependency Graph, Blame & Rollback (Two-Team Review Enforced)
-# /backend/core/db.py @team-b-lead
-# /backend/core/engine.py @team-b-lead @team-a-lead
-
-# Team C: AI Ingestion, Guard & Demo Agent
-# /backend/core/guard.py @team-c-lead
-# /backend/core/ingest.py @team-c-lead
-# /backend/core/agent.py @team-c-lead
+# Default owners for root & shared files
+* @PranjaySrivastava @Aspirant200715 @Salil-IND @OfficialAbhinavSingh
 
 # Team D: Frontend Web Cockpit, CLI, Tests & Docs
-# /frontend/ @team-d-lead
-# /backend/cli/ @team-d-lead
-# /tests/ @team-d-lead
-# /docs/ @team-d-lead
+/frontend/ @OfficialAbhinavSingh
+/backend/cli/ @OfficialAbhinavSingh
+/tests/ @OfficialAbhinavSingh
+/docs/ @OfficialAbhinavSingh
+
+# Team A: Storage, Cryptography & Snapshots (Two-team review on crypto.py)
+/backend/core/crypto.py @PranjaySrivastava @OfficialAbhinavSingh
+/backend/core/log.py @PranjaySrivastava
+/backend/core/snapshot.py @PranjaySrivastava
+/backend/api/routes_sec.py @PranjaySrivastava @OfficialAbhinavSingh
+/tests/test_crypto_log.py @PranjaySrivastava @OfficialAbhinavSingh
+
+# Team B: Dependency Graph, Blame & Rollback (Two-team review on engine.py)
+/backend/core/db.py @Aspirant200715
+/backend/core/engine.py @Aspirant200715 @PranjaySrivastava
+/backend/api/routes_memory.py @Aspirant200715
+/tests/test_blame_rollback.py @Aspirant200715 @OfficialAbhinavSingh
+
+# Team C: AI Ingestion, Guard & Demo Agent
+/backend/core/guard.py @Salil-IND
+/backend/core/ingest.py @Salil-IND
+/backend/core/agent.py @Salil-IND
+/backend/api/routes_agent.py @Salil-IND
+/tests/test_e2e_agent.py @Salil-IND @OfficialAbhinavSingh

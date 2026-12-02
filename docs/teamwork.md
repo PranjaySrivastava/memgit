@@ -9,10 +9,10 @@
 
 | Role | Owner | Primary Modules | Handoff Deliverable |
 | :--- | :--- | :--- | :--- |
-| **Team A: Storage & Security** | *TBD* | `core/log.py`, `core/crypto.py`, `core/snapshot.py` | Log schema, `append_entry()`, `verify_chain()`, `create_snapshot()` |
-| **Team B: Tracing & Rollback** | *TBD* | `core/graph.py`, `core/engine.py`, `api/routes_memory.py` | `add_fact()`, `blame(fact_id)`, `rollback(source_id, preview)` |
-| **Team C: AI Ingestion & Agent** | *TBD* | `core/ingest.py`, `core/agent.py`, `api/routes_agent.py` | `ingest_document()`, `ask_agent()`, prompt-injection guard |
-| **Team D: UI, CLI & QA** | *TBD* | `frontend/`, `cli/main.py`, `tests/`, `docs/` | Web Dashboard, `memgit` CLI, bad-doc test suite, demo video |
+| **Team A: Storage & Security** | `@PranjaySrivastava` | `core/log.py`, `core/crypto.py`, `core/snapshot.py` | Log schema, `append()`, `verify()`, `create_snapshot()` |
+| **Team B: Tracing & Rollback** | `@Aspirant200715` | `core/db.py`, `core/engine.py`, `api/routes_memory.py` | `add_source_and_facts()`, `blame()`, `rollback()` |
+| **Team C: AI Ingestion & Agent** | `@Salil-IND` | `core/guard.py`, `core/ingest.py`, `core/agent.py`, `api/routes_agent.py` | `ingest_document()`, `ask_agent()`, prompt-injection guard |
+| **Team D: UI, CLI & QA** | `@OfficialAbhinavSingh` | `frontend/`, `cli/main.py`, `api/routes_sec.py`, `tests/`, `docs/` | Web Dashboard, `memgit` CLI, bad-doc test suite, demo video |
 
 ---
 
