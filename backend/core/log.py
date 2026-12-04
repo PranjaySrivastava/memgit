@@ -50,15 +50,17 @@ class LogStore:
         with self.log_path.open("rb") as handle:
             seek_pos = max(0, size - 16384)
             handle.seek(seek_pos)
-            chunk = handle.read().decode("utf-8")
-            if seek_pos > 0 and "\n" not in chunk.rstrip("\r\n"):
+            raw_chunk = handle.read().rstrip(b"\r\n")
+            last_nl = raw_chunk.rfind(b"\n")
+            if seek_pos > 0 and last_nl == -1:
                 handle.seek(0)
-                chunk = handle.read().decode("utf-8")
+                raw_chunk = handle.read().rstrip(b"\r\n")
+                last_nl = raw_chunk.rfind(b"\n")
 
-        lines = [line for line in chunk.splitlines() if line.strip()]
-        if not lines:
+        last_line_bytes = raw_chunk[last_nl + 1 :] if last_nl != -1 else raw_chunk
+        if not last_line_bytes.strip():
             return 0, GENESIS_PREV_HASH
-        last_entry = json.loads(lines[-1])
+        last_entry = json.loads(last_line_bytes.decode("utf-8"))
         return int(last_entry["seq"]), str(last_entry["entry_hash"])
 
     def append(self, op: str, payload: dict[str, Any]) -> dict[str, Any]:

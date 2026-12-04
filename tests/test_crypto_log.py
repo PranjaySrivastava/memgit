@@ -279,3 +279,20 @@ def test_memory_engine_with_real_log_store(tmp_path: Path) -> None:
     res = store.verify()
     assert res.valid is True
     assert res.checked == 6  # 2 sources + 2 facts + 1 action + 1 rollback
+
+
+def test_log_store_large_multibyte_utf8_tip_boundary(tmp_path: Path) -> None:
+    """_read_last_tip handles >16KB logs containing multi-byte UTF-8 characters cleanly."""
+    store = LogStore(tmp_path / ".memgit")
+    # Write a 17KB+ log with 3-byte ('₹') and 4-byte ('🔐') UTF-8 characters so
+    # seek(size - 16384) lands across multi-byte sequences on append().
+    for idx in range(45):
+        store.append("ADD_FACT", {"idx": idx, "note": ("₹🔐" * 70) + f"-{idx}"})
+
+    assert store.log_path.stat().st_size > 16384
+    tail = store.append("ADD_FACT", {"idx": 45, "note": "final-₹"})
+    assert tail["seq"] == 46
+
+    res = store.verify()
+    assert res.valid is True
+    assert res.checked == 46
