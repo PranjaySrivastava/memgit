@@ -191,30 +191,35 @@ class MemoryEngine:
                     if parent_row is None:
                         raise ValueError(f"Unknown parent fact_id: {parent_id}")
 
-                    dep_row = conn.execute(
+                    dep_rows = conn.execute(
                         """
-                        SELECT source_id FROM fact_dependencies
+                        SELECT DISTINCT source_id FROM fact_dependencies
                         WHERE fact_id = ? AND status = 'active'
-                        LIMIT 1
+                        ORDER BY source_id ASC
                         """,
                         (parent_id,),
-                    ).fetchone()
-                    if dep_row is None:
-                        dep_row = conn.execute(
-                            "SELECT source_id FROM fact_dependencies WHERE fact_id = ? LIMIT 1",
+                    ).fetchall()
+                    if not dep_rows:
+                        dep_rows = conn.execute(
+                            """
+                            SELECT DISTINCT source_id FROM fact_dependencies
+                            WHERE fact_id = ?
+                            ORDER BY source_id ASC
+                            """,
                             (parent_id,),
-                        ).fetchone()
-                    if dep_row is None:
+                        ).fetchall()
+                    if not dep_rows:
                         raise ValueError(f"Parent fact {parent_id} has no source dependency")
 
-                    conn.execute(
-                        """
-                        INSERT INTO fact_dependencies (
-                            fact_id, parent_fact_id, source_id, status
-                        ) VALUES (?, ?, ?, 'active')
-                        """,
-                        (fact_id, parent_id, str(dep_row["source_id"])),
-                    )
+                    for dep_row in dep_rows:
+                        conn.execute(
+                            """
+                            INSERT INTO fact_dependencies (
+                                fact_id, parent_fact_id, source_id, status
+                            ) VALUES (?, ?, ?, 'active')
+                            """,
+                            (fact_id, parent_id, str(dep_row["source_id"])),
+                        )
 
         self._append_log(
             "ADD_FACT",
@@ -497,11 +502,12 @@ class MemoryEngine:
                 for edge in edges:
                     if edge["status"] != "active":
                         continue
-                    edge_src = str(edge["source_id"])
-                    if edge_src not in active_sources:
-                        continue
                     parent_id = edge["parent_fact_id"]
-                    if parent_id is None or fact_status_map.get(str(parent_id)) == "active":
+                    if parent_id is not None:
+                        if fact_status_map.get(str(parent_id)) == "active":
+                            has_valid_path = True
+                            break
+                    elif str(edge["source_id"]) in active_sources:
                         has_valid_path = True
                         break
 
@@ -530,7 +536,11 @@ class MemoryEngine:
                         (source_id,),
                     )
                     conn.execute(
-                        "UPDATE fact_dependencies SET status = 'revoked' WHERE source_id = ?",
+                        """
+                        UPDATE fact_dependencies
+                        SET status = 'revoked'
+                        WHERE source_id = ? AND parent_fact_id IS NULL
+                        """,
                         (source_id,),
                     )
                     for fid in revoked_facts:

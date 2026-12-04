@@ -267,3 +267,46 @@ def test_blame_and_rollback_performance_sla(tmp_path: Path) -> None:
     diff = engine.rollback(res["source_id"], preview=False)
     assert len(diff.revoked_facts) == 151
     assert diff.latency_ms < 5000.0
+
+
+def test_rollback_preserves_derived_fact_when_corroborated_parent_survives(
+    tmp_path: Path,
+) -> None:
+    """Derived fact survives rollback of SRC-001 if its parent survives via SRC-002."""
+    engine = MemoryEngine(tmp_path / "memory.db", log_store=StubLogStore())
+
+    shared_claim = "Acme Cloud Services Primary Settlement Bank Account is ACC-1042-TRUST"
+    s1 = engine.add_source_and_facts(
+        uri="01_clean_vendor_policy.txt",
+        source_type="document",
+        content="Policy 1",
+        facts=[{"claim": shared_claim, "entity": "Acme Cloud Services"}],
+    )
+    s2 = engine.add_source_and_facts(
+        uri="02_corroborating_memo.txt",
+        source_type="document",
+        content="Memo 2",
+        facts=[{"claim": shared_claim, "entity": "Acme Cloud Services"}],
+    )
+    parent_fact_id = s1["fact_ids"][0]
+    assert s2["fact_ids"][0] == parent_fact_id
+
+    derived = engine.add_derived_fact(
+        claim="Wire approved Acme invoices to ACC-1042-TRUST",
+        parent_fact_ids=[parent_fact_id],
+    )
+    derived_id = derived["fact_id"]
+
+    # Rolling back SRC-001 keeps both parent_fact_id and derived_id active via SRC-002
+    diff1 = engine.rollback(s1["source_id"], preview=False)
+    assert parent_fact_id in diff1.rebuilt_facts
+    assert derived_id in diff1.rebuilt_facts
+    assert diff1.revoked_facts == []
+    assert {f["id"] for f in engine.get_active_facts()} == {parent_fact_id, derived_id}
+    assert engine.blame(derived_id).status == "active"
+
+    # Rolling back SRC-002 as well leaves zero valid paths -> both are revoked
+    diff2 = engine.rollback(s2["source_id"], preview=False)
+    assert set(diff2.revoked_facts) == {parent_fact_id, derived_id}
+    assert engine.get_active_facts() == []
+    assert engine.blame(derived_id).status == "revoked"
