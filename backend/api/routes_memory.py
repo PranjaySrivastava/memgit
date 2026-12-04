@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from backend.api.schemas import BlameTrace, RollbackDiff
 from backend.core.db import get_connection
 from backend.core.engine import MemoryEngine
+from backend.core.log import LogStore
 
 router = APIRouter(prefix="/api", tags=["memory"])
 
@@ -24,9 +25,9 @@ class RollbackRequest(BaseModel):
 
 
 def get_memory_engine() -> MemoryEngine:
-    """Provide a MemoryEngine instance configured from MEMGIT_DATA_DIR."""
+    """Provide a MemoryEngine instance wired to LogStore from MEMGIT_DATA_DIR."""
     data_dir = Path(os.environ.get("MEMGIT_DATA_DIR", "data/.memgit"))
-    return MemoryEngine(db_path=data_dir / "memory.db", log_store=None)
+    return MemoryEngine(db_path=data_dir / "memory.db", log_store=LogStore(data_dir))
 
 
 @router.get("/graph")
