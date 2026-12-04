@@ -79,28 +79,29 @@ def create_snapshot(data_dir: Path) -> dict[str, Any]:
     """Verify live log, log a SNAPSHOT entry, and archive files with a signed manifest."""
     data_dir = Path(data_dir)
     log_store = LogStore(data_dir)
-    verify_res = log_store.verify()
-    if not verify_res.valid:
-        raise ValueError(f"Cannot snapshot tampered log: {verify_res.error}")
+    with log_store._lock:
+        verify_res = log_store.verify()
+        if not verify_res.valid:
+            raise ValueError(f"Cannot snapshot tampered log: {verify_res.error}")
 
-    _checkpoint_sqlite_wal(data_dir / "memory.db")
+        _checkpoint_sqlite_wal(data_dir / "memory.db")
 
-    # Reserve sequence ID from the next log entry so the snapshot includes its own log record.
-    prev_seq, _ = log_store._read_last_tip()
-    target_seq = prev_seq + 1
-    snapshot_id = f"snap_{target_seq}"
-    entry = log_store.append("SNAPSHOT", {"snapshot_id": snapshot_id, "seq": target_seq})
+        # Reserve sequence ID under log_store._lock so folder and entry seq always match.
+        prev_seq, _ = log_store._read_last_tip()
+        target_seq = prev_seq + 1
+        snapshot_id = f"snap_{target_seq}"
+        entry = log_store.append("SNAPSHOT", {"snapshot_id": snapshot_id, "seq": target_seq})
 
-    snap_dir = data_dir / "snapshots" / snapshot_id
-    snap_dir.mkdir(parents=True, exist_ok=True)
+        snap_dir = data_dir / "snapshots" / snapshot_id
+        snap_dir.mkdir(parents=True, exist_ok=True)
 
-    file_hashes: dict[str, str] = {}
-    for filename in SNAPSHOT_FILES:
-        src = data_dir / filename
-        if src.is_file():
-            raw = src.read_bytes()
-            _atomic_write_bytes(snap_dir / filename, raw)
-            file_hashes[filename] = _sha256_bytes(raw)
+        file_hashes: dict[str, str] = {}
+        for filename in SNAPSHOT_FILES:
+            src = data_dir / filename
+            if src.is_file():
+                raw = src.read_bytes()
+                _atomic_write_bytes(snap_dir / filename, raw)
+                file_hashes[filename] = _sha256_bytes(raw)
 
     created_at = _utc_now_iso()
     manifest_body: dict[str, Any] = {
