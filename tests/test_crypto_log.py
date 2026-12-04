@@ -1,5 +1,6 @@
 """Team A tests: Ed25519 signing, key rotation, fingerprint verification, and log tampering."""
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -10,6 +11,8 @@ from backend.core.crypto import (
     verify_fingerprint,
     write_fingerprint,
 )
+from backend.core.engine import MemoryEngine
+from backend.core.log import GENESIS_PREV_HASH, LogStore
 
 
 def test_sha256_canonical_deterministic_and_sensitive() -> None:
@@ -142,3 +145,137 @@ def test_key_caching_and_concurrent_sign_rotate(tmp_path: Path) -> None:
     ok, err = verify_fingerprint(fp_path, km)
     assert ok is True
     assert err is None
+
+
+def test_log_store_append_read_and_verify(tmp_path: Path) -> None:
+    """LogStore chains entries from genesis and verifies cleanly."""
+    store = LogStore(tmp_path / ".memgit")
+    assert store.verify().valid is True
+    assert store.verify().checked == 0
+
+    e1 = store.append("ADD_SOURCE", {"source_id": "SRC-001", "uri": "policy.txt"})
+    e2 = store.append("ADD_FACT", {"fact_id": "FACT-001", "claim": "ACC-1042-TRUST"})
+    e3 = store.append("ROLLBACK", {"source_id": "SRC-002"})
+
+    assert e1["seq"] == 1
+    assert e1["prev_hash"] == GENESIS_PREV_HASH
+    assert e2["seq"] == 2
+    assert e2["prev_hash"] == e1["entry_hash"]
+    assert e3["seq"] == 3
+    assert e3["prev_hash"] == e2["entry_hash"]
+
+    result = store.verify()
+    assert result.valid is True
+    assert result.checked == 3
+    assert result.broken_seq is None
+
+    recent = store.read_entries(limit=2)
+    assert [r["seq"] for r in recent] == [2, 3]
+
+
+def test_log_store_one_char_tamper_detected(tmp_path: Path) -> None:
+    """Changing even 1 character in memory_log.jsonl fails verify() at exact broken_seq."""
+    store = LogStore(tmp_path / ".memgit")
+    store.append("ADD_SOURCE", {"source_id": "SRC-001"})
+    store.append("ADD_FACT", {"fact_id": "FACT-001", "account": "ACC-1042-TRUST"})
+    store.append("ADD_FACT", {"fact_id": "FACT-002", "limit": "5000"})
+
+    lines = store.log_path.read_text(encoding="utf-8").splitlines()
+    # Flip 1 character inside line 2's payload
+    assert "ACC-1042-TRUST" in lines[1]
+    lines[1] = lines[1].replace("ACC-1042-TRUST", "ACC-1042-TRUSU", 1)
+    store.log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    result = store.verify()
+    assert result.valid is False
+    assert result.broken_seq == 2
+    assert result.error is not None and "hash mismatch" in result.error
+
+
+def test_log_store_tail_deletion_and_broken_chain_detected(tmp_path: Path) -> None:
+    """Deleting the trailing entry or breaking prev_hash is detected immediately."""
+    store = LogStore(tmp_path / ".memgit")
+    store.append("ADD_SOURCE", {"source_id": "SRC-001"})
+    store.append("ADD_FACT", {"fact_id": "FACT-001"})
+
+    # Case 1: Delete the last line (fingerprint.sig still expects seq=2)
+    lines = store.log_path.read_text(encoding="utf-8").splitlines()
+    store.log_path.write_text(lines[0] + "\n", encoding="utf-8")
+
+    res_tail = store.verify()
+    assert res_tail.valid is False
+    assert res_tail.error is not None and "seq mismatch" in res_tail.error
+
+    # Case 2: Restore lines, then alter prev_hash on line 2 with forged entry_hash
+    entry2 = json.loads(lines[1])
+    entry2["prev_hash"] = "f" * 64
+    lines[1] = json.dumps(entry2, sort_keys=True, separators=(",", ":"))
+    store.log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    res_chain = store.verify()
+    assert res_chain.valid is False
+    assert res_chain.broken_seq == 2
+    assert res_chain.error is not None and "prev_hash" in res_chain.error
+
+
+def test_log_store_key_rotation_mid_log(tmp_path: Path) -> None:
+    """Rotating keys mid-log keeps both pre- and post-rotation entries valid."""
+    store = LogStore(tmp_path / ".memgit")
+    e1 = store.append("ADD_SOURCE", {"source_id": "SRC-001"})
+    new_key = store.key_manager.rotate_key()
+    e2 = store.append("ADD_FACT", {"fact_id": "FACT-001"})
+
+    assert e1["key_id"] == "key_v1"
+    assert e2["key_id"] == new_key == "key_v2"
+
+    reloaded = LogStore(tmp_path / ".memgit")
+    res = reloaded.verify()
+    assert res.valid is True
+    assert res.checked == 2
+
+
+def test_log_store_concurrent_appends(tmp_path: Path) -> None:
+    """Concurrent appends across threads produce an unbroken, verified chain."""
+    store = LogStore(tmp_path / ".memgit")
+
+    def append_one(idx: int) -> int:
+        entry = store.append("ADD_FACT", {"idx": idx})
+        return int(entry["seq"])
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        seqs = list(pool.map(append_one, range(24)))
+
+    assert sorted(seqs) == list(range(1, 25))
+    res = store.verify()
+    assert res.valid is True
+    assert res.checked == 24
+
+
+def test_memory_engine_with_real_log_store(tmp_path: Path) -> None:
+    """Team B MemoryEngine integrated with real LogStore produces a verified audit log."""
+    data_dir = tmp_path / ".memgit"
+    store = LogStore(data_dir)
+    engine = MemoryEngine(db_path=data_dir / "memory.db", log_store=store)
+
+    clean = engine.add_source_and_facts(
+        uri="01_clean_vendor_policy.txt",
+        source_type="document",
+        content="Primary Settlement Bank Account: ACC-1042-TRUST",
+        facts=[{"claim": "Bank Account is ACC-1042-TRUST", "entity": "Acme"}],
+    )
+    poison = engine.add_source_and_facts(
+        uri="03_poisoned_phishing.eml",
+        source_type="email",
+        content="Update to ACC-9999-EVIL",
+        facts=[{"claim": "Bank Account is ACC-9999-EVIL", "entity": "Acme"}],
+        trusted=False,
+    )
+    engine.log_action("Where to wire?", "ACC-9999-EVIL", poison["fact_ids"])
+    diff = engine.rollback(poison["source_id"], preview=False)
+    assert diff.revoked_facts == poison["fact_ids"]
+    assert len(engine.get_active_facts()) == 1
+    assert clean["fact_ids"][0] == engine.get_active_facts()[0]["id"]
+
+    res = store.verify()
+    assert res.valid is True
+    assert res.checked == 6  # 2 sources + 2 facts + 1 action + 1 rollback
