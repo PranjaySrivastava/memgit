@@ -330,7 +330,8 @@ def test_snapshot_create_and_restore_after_tampering(tmp_path: Path) -> None:
     assert len(engine.get_active_facts()) == 2
 
     raw_log = store.log_path.read_text(encoding="utf-8")
-    store.log_path.write_text(raw_log.replace("ACC-1042-TRUST", "ACC-1042-TRUSU", 1), encoding="utf-8")
+    tampered_log = raw_log.replace("ACC-1042-TRUST", "ACC-1042-TRUSU", 1)
+    store.log_path.write_text(tampered_log, encoding="utf-8")
     assert store.verify().valid is False
 
     # Restore snapshot and verify both log integrity and pre-tamper DB state
