@@ -22,11 +22,33 @@ The cockpit talks to the FastAPI backend at `NEXT_PUBLIC_API_URL` (default `http
 uvicorn backend.api.main:app --reload --port 8000
 ```
 
+Copy `.env.example` to `.env.local` to point at a different backend.
+
+## The 4-Tab Cockpit
+
+| Tab | Components | Backend routes |
+| :-- | :-- | :-- |
+| 1. Live Demo & Chat | `IngestionLab`, `AgentChat` | `POST /api/ingest`, `POST /api/ask` |
+| 2. Provenance Graph | `ProvenanceGraph`, `BlameDrawer` | `GET /api/graph`, `GET /api/blame/{id}` |
+| 3. Rollback Center | `RollbackCenter`, `RollbackDiffModal` | `POST /api/rollback` (`preview: true`, then `false`) |
+| 4. Security Log | `SecurityLogConsole` | `GET /api/log`, `POST /api/snapshot`, `POST /api/snapshot/restore`, `POST /api/demo/tamper` |
+
+`TopCommandBar` polls `GET /api/verify` for the chain-integrity pill and calls `POST /api/demo/reset`.
+`MetricsStrip` is derived from the graph. Shared state lives in `CockpitProvider`; the active tab is
+kept in the URL hash (`#demo`, `#graph`, `#rollback`, `#security`).
+
+Every panel degrades gracefully: when a route is missing or the backend is down, it shows an inline
+notice instead of failing. The typed client is `src/lib/api.ts`.
+
+The **Rebuilt** metric counts facts kept alive by rollbacks performed in the current browser
+session, since the backend does not persist a rebuilt status.
+
 ## Checks (same as CI)
 
 ```bash
 npm run lint
 npx tsc --noEmit
+npm test           # Vitest unit tests for src/lib
 npm run build
 ```
 
