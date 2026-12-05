@@ -21,14 +21,15 @@ import { Badge, Button, EndpointNotice, factTone } from "./ui";
 export const DRAWER_WIDTH = 420;
 
 export function BlameDrawer() {
-  const { drawer, closeDrawer } = useCockpit();
+  const { drawer, closeDrawer, rollbackTarget } = useCockpit();
 
   useEffect(() => {
-    if (!drawer) return;
+    // The rollback modal sits above the drawer and owns Escape while it is open.
+    if (!drawer || rollbackTarget) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeDrawer();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [drawer, closeDrawer]);
+  }, [drawer, closeDrawer, rollbackTarget]);
 
   return (
     <aside
@@ -100,7 +101,8 @@ function FactInspector({ factId }: { factId: string }) {
   const ancestors = trace.chain.filter((s) => s.node_type !== "source" && s.node_id !== trace.fact_id);
   const rebuilt = trace.status === "active" && rebuiltFacts.has(trace.fact_id);
   const statusLabel = rebuilt ? "REBUILT" : trace.status.toUpperCase();
-  const rollbackSource = sources.find((s) => s.label.includes(", active)")) ?? sources[0];
+  // Only active sources can be rolled back; a rolled_back source has nothing left to undo.
+  const rollbackSource = sources.find((s) => s.label.endsWith(", active)"));
   const signaturesOk = trace.chain.every((s) => s.signature_valid);
 
   return (

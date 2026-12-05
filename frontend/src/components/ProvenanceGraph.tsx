@@ -11,13 +11,12 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
 import { Bot, FileText, GitBranch, Mail, ShieldAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { GraphNode } from "@/lib/api";
 import { derivedFactIds, isRevokedNode, layoutGraph, lineage } from "@/lib/graph";
@@ -122,7 +121,6 @@ const nodeTypes = { memory: MemoryNode };
 
 function GraphCanvas() {
   const { graph, rebuiltFacts, openDrawer, focusNodeId } = useCockpit();
-  const { setCenter } = useReactFlow();
   const [showRevoked, setShowRevoked] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(focusNodeId);
 
@@ -176,13 +174,11 @@ function GraphCanvas() {
     return { nodes: rfNodes, edges: rfEdges };
   }, [graph, showRevoked, selectedId, rebuiltFacts]);
 
-  useEffect(() => {
-    if (!focusNodeId) return;
-    const target = nodes.find((n) => n.id === focusNodeId);
-    if (target) void setCenter(target.position.x + 112, target.position.y + 30, { zoom: 1.2, duration: 400 });
-    // Center only once, when arriving from "View in Graph".
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusNodeId, setCenter]);
+  // Arriving from "View in Graph": fit the initial viewport to the focused node, not the whole graph.
+  const focusVisible = focusNodeId !== null && nodes.some((n) => n.id === focusNodeId);
+  const fitViewOptions = focusVisible
+    ? { nodes: [{ id: focusNodeId }], maxZoom: 1.2, padding: 0.6 }
+    : { padding: 0.2 };
 
   if (!graph) return null;
   if (graph.nodes.length === 0) {
@@ -207,7 +203,7 @@ function GraphCanvas() {
         nodeTypes={nodeTypes}
         forceColorMode="dark"
         fitView
-        fitViewOptions={{ padding: 0.2 }}
+        fitViewOptions={fitViewOptions}
         nodesDraggable={false}
         nodesConnectable={false}
         onNodeClick={(_, n) => {

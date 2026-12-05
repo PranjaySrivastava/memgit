@@ -26,7 +26,8 @@ function unavailableMessage(err: unknown, route: string): string {
 }
 
 export function SecurityLogConsole() {
-  const { verify, refresh, refreshVerify, dataVersion, snapshots, addSnapshot, notify } = useCockpit();
+  const { verify, refresh, refreshVerify, dataVersion, snapshots, addSnapshot, notify, clearRollbackState } =
+    useCockpit();
   const [log, setLog] = useState<LogState>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState<"snapshot" | "restore" | "tamper" | null>(null);
@@ -58,6 +59,8 @@ export function SecurityLogConsole() {
         await refresh();
       } else if (kind === "restore") {
         const res = await api.restoreSnapshot();
+        // The restored history may predate session rollbacks, so their rebuilt/history state is stale.
+        clearRollbackState();
         notify("success", `Restored ${res.snapshot_id}: chain verified`);
         await refresh();
       } else {

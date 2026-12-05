@@ -147,14 +147,15 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly path: string,
+    readonly routeMissing = false,
   ) {
     super(message);
     this.name = "ApiError";
   }
 
-  /** True when the backend does not expose this route yet (404/405/501). */
+  /** True when the backend does not expose this route yet (as opposed to e.g. an unknown ID). */
   get unavailable(): boolean {
-    return this.status === 404 || this.status === 405 || this.status === 501;
+    return this.routeMissing;
   }
 
   /** True when the backend could not be reached at all. */
@@ -163,13 +164,20 @@ export class ApiError extends Error {
   }
 }
 
-function detailMessage(body: unknown, fallback: string): string {
+function detailOf(body: unknown): string | null {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
-    if (typeof detail === "string") return detail;
-    return JSON.stringify(detail);
+    return typeof detail === "string" ? detail : JSON.stringify(detail);
   }
-  return fallback;
+  return null;
+}
+
+/** FastAPI's generic bodies for an unregistered path or method. */
+const GENERIC_ROUTE_DETAILS = new Set(["Not Found", "Method Not Allowed"]);
+
+function isRouteMissing(status: number, detail: string | null): boolean {
+  if (status === 405 || status === 501) return true;
+  return status === 404 && (detail === null || GENERIC_ROUTE_DETAILS.has(detail));
 }
 
 export async function request<T>(
@@ -201,11 +209,12 @@ export async function request<T>(
   }
 
   if (!response.ok) {
-    const fallback =
-      response.status === 404 || response.status === 405
-        ? `Endpoint ${path} is not available on the backend yet`
-        : `Request to ${path} failed (${response.status})`;
-    throw new ApiError(detailMessage(body, fallback), response.status, path);
+    const detail = detailOf(body);
+    const routeMissing = isRouteMissing(response.status, detail);
+    const message = routeMissing
+      ? `Endpoint ${path.split("?")[0]} is not available on the backend yet`
+      : (detail ?? `Request to ${path} failed (${response.status})`);
+    throw new ApiError(message, response.status, path, routeMissing);
   }
   return body as T;
 }

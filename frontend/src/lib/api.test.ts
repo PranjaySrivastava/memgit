@@ -33,18 +33,22 @@ describe("request", () => {
     );
   });
 
-  it("surfaces FastAPI error details", async () => {
+  it("surfaces domain errors without treating the route as missing", async () => {
     mockFetch(404, { detail: "Unknown source_id: SRC-404" });
     const err = await request("/api/rollback").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).message).toBe("Unknown source_id: SRC-404");
-    expect((err as ApiError).unavailable).toBe(true);
+    expect((err as ApiError).unavailable).toBe(false);
   });
 
-  it("explains missing routes", async () => {
-    mockFetch(405, undefined);
-    const err = (await request("/api/verify").catch((e: unknown) => e)) as ApiError;
-    expect(err.message).toContain("not available");
+  it.each([
+    [404, { detail: "Not Found" }],
+    [405, { detail: "Method Not Allowed" }],
+    [404, undefined],
+  ])("explains missing routes (%i)", async (status, body) => {
+    mockFetch(status, body);
+    const err = (await request("/api/log?limit=5").catch((e: unknown) => e)) as ApiError;
+    expect(err.message).toBe("Endpoint /api/log is not available on the backend yet");
     expect(err.unavailable).toBe(true);
   });
 

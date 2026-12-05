@@ -85,6 +85,7 @@ interface CockpitState {
   closeRollback: () => void;
   rollbackHistory: RollbackDiff[];
   applyRollback: (sourceId: string) => Promise<RollbackDiff | null>;
+  clearRollbackState: () => void;
 
   snapshots: SnapshotInfo[];
   addSnapshot: (snapshot: SnapshotInfo) => void;
@@ -116,7 +117,10 @@ function readHashTab(): TabId {
 
 export function CockpitProvider({ children }: { children: ReactNode }) {
   const tab = useSyncExternalStore(subscribeHash, readHashTab, () => "demo" as TabId);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const setTab = useCallback((next: TabId) => {
+    // A "View in Graph" focus applies to one visit; drop it once the user leaves the graph.
+    if (next !== "graph") setFocusNodeId(null);
     window.location.hash = next;
   }, []);
 
@@ -128,7 +132,6 @@ export function CockpitProvider({ children }: { children: ReactNode }) {
   const [lastBlameLatency, setLastBlameLatency] = useState<number | null>(null);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [drawer, setDrawer] = useState<DrawerTarget | null>(null);
-  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<string | null>(null);
   const [rollbackHistory, setRollbackHistory] = useState<RollbackDiff[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
@@ -233,12 +236,17 @@ export function CockpitProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /** Forget session-only rollback state once the backend history no longer matches it. */
+  const clearRollbackState = useCallback(() => {
+    setRebuiltFacts(new Set());
+    setRollbackHistory([]);
+  }, []);
+
   const resetDemo = useCallback(async () => {
     try {
       await api.resetDemo();
+      clearRollbackState();
       setChat([]);
-      setRebuiltFacts(new Set());
-      setRollbackHistory([]);
       setSnapshots([]);
       setDrawer(null);
       setLastBlameLatency(null);
@@ -251,7 +259,7 @@ export function CockpitProvider({ children }: { children: ReactNode }) {
         unavailable ? "Reset endpoint (POST /api/demo/reset) is not available yet" : errorMessage(err),
       );
     }
-  }, [notify, refresh]);
+  }, [clearRollbackState, notify, refresh]);
 
   const value = useMemo<CockpitState>(
     () => ({
@@ -278,6 +286,7 @@ export function CockpitProvider({ children }: { children: ReactNode }) {
       closeRollback,
       rollbackHistory,
       applyRollback,
+      clearRollbackState,
       snapshots,
       addSnapshot,
       resetDemo,
@@ -308,6 +317,7 @@ export function CockpitProvider({ children }: { children: ReactNode }) {
       closeRollback,
       rollbackHistory,
       applyRollback,
+      clearRollbackState,
       snapshots,
       addSnapshot,
       resetDemo,

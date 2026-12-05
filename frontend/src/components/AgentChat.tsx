@@ -9,6 +9,10 @@ import { SAMPLE_PROMPTS } from "@/lib/scenarios";
 import { useCockpit } from "./CockpitProvider";
 import { Button, Card, Empty } from "./ui";
 
+// Plain counter IDs: nextMessageId() is unavailable outside secure contexts (e.g. LAN http).
+let messageSeq = 0;
+const nextMessageId = () => `msg-${++messageSeq}`;
+
 export function AgentChat() {
   const { chat, addChat, refresh } = useCockpit();
   const [question, setQuestion] = useState("");
@@ -24,11 +28,11 @@ export function AgentChat() {
     if (!q || busy) return;
     setQuestion("");
     setBusy(true);
-    addChat({ id: crypto.randomUUID(), role: "user", text: q });
+    addChat({ id: nextMessageId(), role: "user", text: q });
     try {
       const response = await api.ask(q);
       addChat({
-        id: crypto.randomUUID(),
+        id: nextMessageId(),
         role: "agent",
         response,
         at: new Date().toLocaleTimeString(),
@@ -36,7 +40,7 @@ export function AgentChat() {
       await refresh();
     } catch (err) {
       addChat({
-        id: crypto.randomUUID(),
+        id: nextMessageId(),
         role: "error",
         text:
           err instanceof ApiError && err.unavailable
