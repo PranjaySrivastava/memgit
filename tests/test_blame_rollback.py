@@ -43,7 +43,14 @@ def test_db_wal_mode_and_schema(tmp_path: Path) -> None:
             row["name"]
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
         }
-        assert {"idx_dep_fact", "idx_dep_source", "idx_dep_parent"}.issubset(indexes)
+        assert {
+            "idx_dep_fact",
+            "idx_dep_source",
+            "idx_dep_parent",
+            "idx_facts_status",
+            "idx_facts_claim_status",
+            "idx_sources_status",
+        }.issubset(indexes)
 
 
 def test_blame_traces_multi_hop_under_100ms(tmp_path: Path) -> None:
