@@ -14,6 +14,8 @@ Run with `python -m backend.cli.main --help`.
 
 import os
 import shutil
+import time
+from contextlib import closing
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -30,6 +32,7 @@ from rich.tree import Tree
 from backend.api.schemas import BlameTrace, RollbackDiff
 from backend.core import snapshot as snapshot_ops
 from backend.core.agent import ask_agent
+from backend.core.db import get_connection
 from backend.core.engine import MemoryEngine
 from backend.core.ingest import ingest_document
 from backend.core.log import LogStore
@@ -99,6 +102,24 @@ def _fail(message: str, code: int = 1) -> typer.Exit:
 def _engine() -> MemoryEngine:
     data_dir = state.data_dir
     return MemoryEngine(db_path=data_dir / "memory.db", log_store=LogStore(data_dir))
+
+
+def _require_workspace() -> None:
+    """Fail instead of silently creating an empty workspace (e.g. on a mistyped --data-dir)."""
+    data_dir = state.data_dir
+    if not (data_dir / "memory_log.jsonl").is_file() and not (data_dir / "memory.db").is_file():
+        raise _fail(
+            f"No MemGit workspace at {data_dir}. Check --data-dir / MEMGIT_DATA_DIR, "
+            "or run `memgit reset` to create one."
+        )
+
+
+def _is_workspace_entry(name: str) -> bool:
+    """True for files MemGit writes, including leftover atomic-write temp files."""
+    if name in WORKSPACE_ENTRIES:
+        return True
+    # crypto._atomic_write_bytes leaves `.<file>.<random>.tmp` behind if interrupted.
+    return name.endswith(".tmp") and any(name.startswith(f".{e}.") for e in WORKSPACE_ENTRIES)
 
 
 def _not_ready(feature: str) -> typer.Exit:
@@ -221,6 +242,7 @@ def render_blame(trace: BlameTrace) -> Tree:
 @app.command()
 def blame(fact_id: Annotated[str, typer.Argument(help="Fact ID, e.g. FACT-001.")]) -> None:
     """Trace a fact back to its root source(s)."""
+    _require_workspace()
     trace = _engine().blame(fact_id)
     if trace.status == "untraceable" and not trace.chain:
         raise _fail(f"Unknown fact: {fact_id}")
@@ -262,11 +284,18 @@ def rollback(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation prompt.")] = False,
 ) -> None:
     """Preview or execute a surgical rollback of a source."""
+    _require_workspace()
     engine = _engine()
-    try:
-        diff = engine.rollback(source_id, preview=True)
-    except ValueError as exc:
-        raise _fail(str(exc)) from exc
+    with closing(get_connection(engine.db_path)) as conn:
+        row = conn.execute("SELECT status FROM sources WHERE id = ?", (source_id,)).fetchone()
+    if row is None:
+        raise _fail(f"Unknown source_id: {source_id}")
+    if row["status"] != "active":
+        raise _fail(
+            f"{source_id} is already {row['status']}; only active sources can be rolled back."
+        )
+
+    diff = engine.rollback(source_id, preview=True)
 
     console.print(render_rollback(diff))
     if preview:
@@ -281,6 +310,7 @@ def rollback(
 @app.command()
 def verify() -> None:
     """Validate every hash link, Ed25519 signature, and the signed fingerprint."""
+    _require_workspace()
     result = LogStore(state.data_dir).verify()
     if result.valid:
         console.print(
@@ -307,6 +337,7 @@ def verify() -> None:
 @snapshot_app.command("create")
 def snapshot_create() -> None:
     """Verify the log and archive a signed snapshot of the workspace."""
+    _require_workspace()
     try:
         info = snapshot_ops.create_snapshot(state.data_dir)
     except ValueError as exc:
@@ -324,6 +355,8 @@ def snapshot_restore(
     ] = None,
 ) -> None:
     """Verify a snapshot's signed manifest and restore it."""
+    if not (state.data_dir / "snapshots").is_dir():
+        raise _fail(f"No snapshots available to restore in {state.data_dir}")
     try:
         info = snapshot_ops.restore_snapshot(state.data_dir, snapshot_id)
     except ValueError as exc:
@@ -353,10 +386,19 @@ def snapshot_list() -> None:
 def reset(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation prompt.")] = False,
 ) -> None:
-    """Wipe the workspace and seed the clean Acme Corp baseline."""
+    """Replace the workspace with a freshly seeded Acme Corp baseline.
+
+    The reset is all-or-nothing: the old workspace is moved aside with a single atomic
+    rename, the baseline is seeded into a new one, and the old workspace is put back if
+    seeding fails for any reason.
+    """
     data_dir = state.data_dir
+    if not BASELINE_DOC.is_file():
+        raise _fail(f"Baseline document not found: {BASELINE_DOC}")
+
+    backup: Path | None = None
     if data_dir.exists():
-        unexpected = sorted(p.name for p in data_dir.iterdir() if p.name not in WORKSPACE_ENTRIES)
+        unexpected = sorted(p.name for p in data_dir.iterdir() if not _is_workspace_entry(p.name))
         if unexpected:
             raise _fail(
                 f"Refusing to reset {data_dir}: it contains non-MemGit files ({', '.join(unexpected)})."
@@ -366,23 +408,38 @@ def reset(
         ):
             console.print("[dim]Reset cancelled.[/dim]")
             raise typer.Exit(code=1)
-        shutil.rmtree(data_dir)
+        backup = data_dir.with_name(f"{data_dir.name}.reset-backup-{time.time_ns()}")
+        try:
+            data_dir.rename(backup)
+        except OSError as exc:
+            raise _fail(
+                f"Cannot reset {data_dir}: {exc.strerror or exc}. "
+                "Stop the MemGit API server (it holds the database open) and retry."
+            ) from exc
 
-    data_dir.mkdir(parents=True, exist_ok=True)
-    console.print(f"[green]Workspace cleared:[/green] {data_dir}")
-
-    if not BASELINE_DOC.is_file():
-        raise _fail(f"Baseline document not found: {BASELINE_DOC}")
     try:
+        data_dir.mkdir(parents=True, exist_ok=True)
         report = ingest_document(
             _engine(),
             uri=BASELINE_DOC.name,
             content=BASELINE_DOC.read_text(encoding="utf-8"),
             source_type="document",
         )
-    except NotImplementedError as exc:
-        raise _not_ready("Baseline seeding (ingestion)") from exc
+    except BaseException as exc:
+        shutil.rmtree(data_dir, ignore_errors=True)
+        if backup is not None:
+            backup.rename(data_dir)
+        if isinstance(exc, NotImplementedError):
+            raise _fail(
+                "Baseline seeding is not available yet (Team C ingestion not implemented). "
+                "Workspace left unchanged."
+            ) from exc
+        raise
+
+    if backup is not None:
+        shutil.rmtree(backup, ignore_errors=True)
     console.print(
+        f"[green]Workspace reset:[/green] {data_dir}\n"
         f"[green]Seeded baseline[/green] {report.uri} -> {report.source_id} "
         f"({report.facts_added} facts)"
     )

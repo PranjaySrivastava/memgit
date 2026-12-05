@@ -82,10 +82,38 @@ def test_blame_renders_tree_with_source_and_latency(seeded: dict[str, str]) -> N
     assert "trace latency" in result.output
 
 
-def test_blame_unknown_fact_fails(tmp_path: Path) -> None:
-    result = _invoke(tmp_path, "blame", "FACT-404")
+def test_blame_unknown_fact_fails(seeded: dict[str, str]) -> None:
+    result = _invoke(Path(seeded["dir"]), "blame", "FACT-404")
     assert result.exit_code == 1
     assert "Unknown fact" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("verify",),
+        ("blame", "FACT-001"),
+        ("rollback", "SRC-001", "--preview"),
+        ("snapshot", "create"),
+    ],
+)
+def test_commands_refuse_missing_workspace(tmp_path: Path, args: tuple[str, ...]) -> None:
+    data_dir = tmp_path / "typo"
+    result = _invoke(data_dir, *args)
+    assert result.exit_code == 1
+    assert "No MemGit workspace" in result.output
+    assert not data_dir.exists()
+
+
+def test_rollback_refuses_already_rolled_back_source(seeded: dict[str, str]) -> None:
+    data_dir = Path(seeded["dir"])
+    assert _invoke(data_dir, "rollback", seeded["poison_src"], "--yes").exit_code == 0
+    log_lines = (data_dir / "memory_log.jsonl").read_text(encoding="utf-8").count("\n")
+
+    again = _invoke(data_dir, "rollback", seeded["poison_src"], "--yes")
+    assert again.exit_code == 1
+    assert "already rolled_back" in again.output
+    assert (data_dir / "memory_log.jsonl").read_text(encoding="utf-8").count("\n") == log_lines
 
 
 def test_rollback_preview_does_not_mutate(seeded: dict[str, str]) -> None:
@@ -256,6 +284,55 @@ def test_reset_wipes_workspace_and_seeds_baseline(
     assert result.exit_code == 0, result.output
     assert seeded_uris == ["01_clean_vendor_policy.txt"]
     assert _engine(data_dir).get_active_facts() == []
+
+
+def test_reset_keeps_workspace_when_seeding_unavailable(
+    seeded: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def not_ready(*args: object, **kwargs: object) -> IngestReport:
+        raise NotImplementedError
+
+    monkeypatch.setattr(cli, "ingest_document", not_ready)
+    data_dir = Path(seeded["dir"])
+    before = (data_dir / "memory_log.jsonl").read_bytes()
+
+    result = _invoke(data_dir, "reset", "--yes")
+    assert result.exit_code == 1
+    assert "Workspace left unchanged" in result.output
+    assert (data_dir / "memory_log.jsonl").read_bytes() == before
+    assert _invoke(data_dir, "verify").exit_code == 0
+    assert not list(data_dir.parent.glob(f"{data_dir.name}.reset-backup-*"))
+
+
+def test_reset_fails_cleanly_when_workspace_is_locked(
+    seeded: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = Path(seeded["dir"])
+
+    def locked(self: Path, target: Path) -> Path:
+        raise PermissionError(13, "The process cannot access the file")
+
+    monkeypatch.setattr(Path, "rename", locked)
+    result = _invoke(data_dir, "reset", "--yes")
+    assert result.exit_code == 1
+    assert "Stop the MemGit API server" in result.output
+    assert (data_dir / "memory_log.jsonl").is_file()
+    assert (data_dir / "keys").is_dir()
+
+
+def test_reset_accepts_leftover_atomic_write_temp_files(
+    seeded: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = Path(seeded["dir"])
+    (data_dir / ".memory_log.jsonl.ab12cd.tmp").write_text("partial", encoding="utf-8")
+    monkeypatch.setattr(
+        cli,
+        "ingest_document",
+        lambda *a, **k: IngestReport(source_id="SRC-001", uri="baseline", status="ingested"),
+    )
+    result = _invoke(data_dir, "reset", "--yes")
+    assert result.exit_code == 0, result.output
+    assert not (data_dir / ".memory_log.jsonl.ab12cd.tmp").exists()
 
 
 def test_reset_cancelled_keeps_data(seeded: dict[str, str]) -> None:
