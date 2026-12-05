@@ -33,6 +33,8 @@ slay-hack/
 
 ## Quick Start
 
+**Prerequisites:** Python 3.11+ and Node.js 20.19+.
+
 ```bash
 # 1. Create & activate virtual environment
 python -m venv .venv
@@ -44,12 +46,51 @@ pip install -r requirements.txt
 # 3. Configure environment (optional — offline fallback works without a key)
 cp .env.example .env
 
-# 4. Run Backend API
+# 4. Run Backend API (http://localhost:8000, interactive docs at /docs)
 uvicorn backend.api.main:app --reload --port 8000
 
-# 5. Run Tests
-pytest -v
+# 5. Run the Web Cockpit (in a second terminal; http://localhost:3000)
+cd frontend
+npm ci
+npm run dev
+
+# 6. Run Tests
+pytest -v                       # backend, CLI, and SLA suite
+cd frontend && npm test         # frontend unit tests
 ```
+
+### `memgit` CLI
+
+```bash
+python -m backend.cli.main --help
+python -m backend.cli.main verify                       # hash chain + Ed25519 + fingerprint
+python -m backend.cli.main blame FACT-003               # provenance tree + trace latency
+python -m backend.cli.main rollback SRC-002 --preview   # Git-style impact diff, no changes
+python -m backend.cli.main snapshot create
+```
+
+All commands accept `--data-dir` (default: `$MEMGIT_DATA_DIR` or `data/.memgit`).
+
+---
+
+## Performance
+
+The PRD targets are `blame < 100 ms` and `rollback at scale < 5 s`. Run the scale benchmark with:
+
+```bash
+python -m backend.benchmark                 # ~10k facts; exits non-zero if an SLA is missed
+python -m backend.benchmark --help          # tune corpus size, --json for machine-readable output
+```
+
+The corpus mixes many sources, claims corroborated across sources, 5-hop derived chains, and agent
+actions; rollbacks run against the real Ed25519-signed log. Measured on a Windows laptop:
+
+| Corpus | blame p95 / max | Signed rollback | Rollback impact |
+| :-- | :-- | :-- | :-- |
+| ~9.5k facts, 201 sources | 5.5 ms / 17.9 ms | 203 ms | 1,000 revoked · 520 rebuilt · 344 actions flagged |
+| ~47k facts, 1,001 sources | 19.0 ms / 23.6 ms | 1.87 s | 5,000 revoked · 2,520 rebuilt · 1,677 actions flagged |
+
+`tests/test_scale_sla.py` runs a ~1k-fact version of the benchmark in CI.
 
 ---
 
