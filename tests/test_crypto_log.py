@@ -5,6 +5,8 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
+
 from backend.core.crypto import (
     KeyManager,
     sha256_canonical,
@@ -13,6 +15,7 @@ from backend.core.crypto import (
 )
 from backend.core.engine import MemoryEngine
 from backend.core.log import GENESIS_PREV_HASH, LogStore
+from backend.core.snapshot import create_snapshot, list_snapshots, restore_snapshot
 
 
 def test_sha256_canonical_deterministic_and_sensitive() -> None:
@@ -296,3 +299,74 @@ def test_log_store_large_multibyte_utf8_tip_boundary(tmp_path: Path) -> None:
     res = store.verify()
     assert res.valid is True
     assert res.checked == 46
+
+
+def test_snapshot_create_and_restore_after_tampering(tmp_path: Path) -> None:
+    """Creating a snapshot and restoring after 1-char tampering recovers verified state."""
+    data_dir = tmp_path / ".memgit"
+    store = LogStore(data_dir)
+    engine = MemoryEngine(db_path=data_dir / "memory.db", log_store=store)
+
+    engine.add_source_and_facts(
+        uri="01_clean_vendor_policy.txt",
+        source_type="document",
+        content="Primary Settlement Bank Account: ACC-1042-TRUST",
+        facts=[{"claim": "Bank Account is ACC-1042-TRUST", "entity": "Acme"}],
+    )
+
+    snap = create_snapshot(data_dir)
+    assert snap["snapshot_id"] == "snap_3"
+    assert snap["seq"] == 3
+    assert set(snap["files"]) == {"fingerprint.sig", "memory.db", "memory_log.jsonl"}
+
+    # Mutate both live DB (add extra fact) and tamper 1 char in log
+    engine.add_source_and_facts(
+        uri="evil.eml",
+        source_type="email",
+        content="ACC-9999-EVIL",
+        facts=[{"claim": "Bank Account is ACC-9999-EVIL", "entity": "Acme"}],
+        trusted=False,
+    )
+    assert len(engine.get_active_facts()) == 2
+
+    raw_log = store.log_path.read_text(encoding="utf-8")
+    tampered_log = raw_log.replace("ACC-1042-TRUST", "ACC-1042-TRUSU", 1)
+    store.log_path.write_text(tampered_log, encoding="utf-8")
+    assert store.verify().valid is False
+
+    # Restore snapshot and verify both log integrity and pre-tamper DB state
+    restored = restore_snapshot(data_dir)
+    assert restored["snapshot_id"] == "snap_3"
+    assert restored["status"] == "restored"
+
+    post_verify = store.verify()
+    assert post_verify.valid is True
+    assert post_verify.checked == 3
+
+    active_claims = [f["claim"] for f in engine.get_active_facts()]
+    assert active_claims == ["Bank Account is ACC-1042-TRUST"]
+
+
+def test_snapshot_rejects_tampered_log_and_corrupted_backup(tmp_path: Path) -> None:
+    """Snapshot creation rejects tampered logs and restore rejects corrupted backups."""
+    data_dir = tmp_path / ".memgit"
+    store = LogStore(data_dir)
+    store.append("ADD_SOURCE", {"source_id": "SRC-001"})
+    snap1 = create_snapshot(data_dir)
+
+    store.append("ADD_FACT", {"fact_id": "FACT-001"})
+    snap2 = create_snapshot(data_dir)
+
+    listed = list_snapshots(data_dir)
+    assert [s["snapshot_id"] for s in listed] == [snap2["snapshot_id"], snap1["snapshot_id"]]
+
+    # Tamper inside snap2 backup -> restore_snapshot(snap2) must raise ValueError
+    snap2_log = data_dir / "snapshots" / snap2["snapshot_id"] / "memory_log.jsonl"
+    snap2_log.write_text(snap2_log.read_text(encoding="utf-8") + "corrupted\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        restore_snapshot(data_dir, snapshot_id=snap2["snapshot_id"])
+
+    # Corrupt live log -> create_snapshot must refuse to archive tampered state
+    store.log_path.write_text("tampered\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Cannot snapshot tampered log"):
+        create_snapshot(data_dir)
