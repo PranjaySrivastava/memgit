@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+/* MemGit design tokens (docs/UI_UX_design_brief.md §2). */
+:root {
+  --bg-canvas: #090d16;
+  --bg-surface: #111827;
+  --bg-elevated: #1a2234;
+  --border-subtle: #1f2937;
+  --border-focus: #38bdf8;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent-primary: #38bdf8;
+  --status-verified: #10b981;
+  --status-poisoned: #f43f5e;
+  --status-rebuilt: #f59e0b;
+  --status-derived: #a78bfa;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--border-subtle);
+  --color-focus: var(--border-focus);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-verified: var(--status-verified);
+  --color-poisoned: var(--status-poisoned);
+  --color-rebuilt: var(--status-rebuilt);
+  --color-derived: var(--status-derived);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --radius-card: 10px;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+}
