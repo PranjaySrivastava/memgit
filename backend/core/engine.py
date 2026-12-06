@@ -19,15 +19,20 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _next_id(conn: sqlite3.Connection, table: str, prefix: str) -> str:
-    """Generate the next sequential human-readable ID (e.g., SRC-001, FACT-001)."""
-    row = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table}").fetchone()
-    next_num = int(row["cnt"]) + 1
+def _next_id(
+    conn: sqlite3.Connection, table: str, prefix: str, start_num: int | None = None
+) -> tuple[str, int]:
+    """Generate the next sequential human-readable ID and return (id, next_num)."""
+    if start_num is None:
+        row = conn.execute(f"SELECT COUNT(*) AS cnt FROM {table}").fetchone()
+        next_num = int(row["cnt"]) + 1
+    else:
+        next_num = start_num
     candidate = f"{prefix}-{next_num:03d}"
     while conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (candidate,)).fetchone():
         next_num += 1
         candidate = f"{prefix}-{next_num:03d}"
-    return candidate
+    return candidate, next_num + 1
 
 
 class MemoryEngine:
@@ -59,7 +64,8 @@ class MemoryEngine:
 
         with closing(get_connection(self.db_path)) as conn:
             with conn:
-                source_id = _next_id(conn, "sources", "SRC")
+                source_id, _ = _next_id(conn, "sources", "SRC")
+                next_fact_num: int | None = None
                 conn.execute(
                     """
                     INSERT INTO sources (
@@ -95,7 +101,9 @@ class MemoryEngine:
                     if existing is not None:
                         fact_id = str(existing["id"])
                     else:
-                        fact_id = _next_id(conn, "facts", "FACT")
+                        fact_id, next_fact_num = _next_id(
+                            conn, "facts", "FACT", start_num=next_fact_num
+                        )
                         conn.execute(
                             """
                             INSERT INTO facts (
@@ -172,7 +180,7 @@ class MemoryEngine:
 
         with closing(get_connection(self.db_path)) as conn:
             with conn:
-                fact_id = _next_id(conn, "facts", "FACT")
+                fact_id, _ = _next_id(conn, "facts", "FACT")
                 conn.execute(
                     """
                     INSERT INTO facts (
@@ -270,7 +278,7 @@ class MemoryEngine:
         created_at = _utc_now_iso()
         with closing(get_connection(self.db_path)) as conn:
             with conn:
-                action_id = _next_id(conn, "agent_actions", "ACT")
+                action_id, _ = _next_id(conn, "agent_actions", "ACT")
                 conn.execute(
                     """
                     INSERT INTO agent_actions (

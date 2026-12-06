@@ -52,6 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_dep_fact ON fact_dependencies(fact_id);
 CREATE INDEX IF NOT EXISTS idx_dep_source ON fact_dependencies(source_id);
 CREATE INDEX IF NOT EXISTS idx_dep_parent ON fact_dependencies(parent_fact_id);
 CREATE INDEX IF NOT EXISTS idx_facts_status ON facts(status);
+CREATE INDEX IF NOT EXISTS idx_facts_claim_status ON facts(claim, status);
 CREATE INDEX IF NOT EXISTS idx_sources_status ON sources(status);
 """
 
