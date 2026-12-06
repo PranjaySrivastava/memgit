@@ -24,7 +24,11 @@ export class MemoryApiClient {
   private readonly fetchFn: typeof fetch;
 
   constructor(config: MemoryClientConfig) {
-    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+    let baseUrl = config.baseUrl;
+    while (baseUrl.endsWith("/")) {
+      baseUrl = baseUrl.slice(0, -1);
+    }
+    this.baseUrl = baseUrl;
     this.fetchFn = config.fetchImpl ?? fetch;
   }
 
