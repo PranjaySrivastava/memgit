@@ -5,6 +5,7 @@ ROLE OWNER: Team A (Storage & Security)
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -134,8 +135,11 @@ def create_snapshot(data_dir: Path) -> dict[str, Any]:
 
 def _resolve_snapshot_dir(snapshots_dir: Path, snapshot_id: str | None) -> Path:
     if snapshot_id is not None:
-        snap_dir = snapshots_dir / snapshot_id
-        if not snap_dir.is_dir():
+        if not re.fullmatch(r"snap_\d+", snapshot_id):
+            raise ValueError(f"Invalid snapshot ID: {snapshot_id}")
+        base = snapshots_dir.resolve()
+        snap_dir = (base / snapshot_id).resolve()
+        if not snap_dir.is_relative_to(base) or not snap_dir.is_dir():
             raise ValueError(f"Snapshot not found: {snapshot_id}")
         return snap_dir
 

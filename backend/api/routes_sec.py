@@ -2,11 +2,12 @@
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from backend.api.schemas import VerifyResult
@@ -53,6 +54,7 @@ WORKSPACE_FILES = (
     "fingerprint.sig",
 )
 WORKSPACE_DIRS = ("keys", "snapshots")
+SNAPSHOT_ID_PATTERN = re.compile(r"^snap_\d+$")
 
 
 class RestoreRequest(BaseModel):
@@ -121,37 +123,30 @@ def _flip_one_char(value: str) -> str:
 
 
 @router.get("/verify", response_model=VerifyResult)
-def verify_log(
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> VerifyResult:
+def verify_log() -> VerifyResult:
     """Verify hash links, Ed25519 signatures, and signed fingerprint."""
-    return LogStore(data_dir).verify()
+    return LogStore(get_data_dir()).verify()
 
 
 @router.get("/log")
 def read_log(
     limit: int = Query(default=200, ge=1, le=1000),
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
 ) -> list[dict[str, Any]]:
     """Return recent entries from memory_log.jsonl for Tab 4 viewer."""
-    return LogStore(data_dir).read_entries(limit=limit)
+    return LogStore(get_data_dir()).read_entries(limit=limit)
 
 
 @router.get("/snapshots")
-def get_snapshots(
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> list[dict[str, Any]]:
+def get_snapshots() -> list[dict[str, Any]]:
     """List verified snapshots sorted newest-first."""
-    return list_snapshots(data_dir)
+    return list_snapshots(get_data_dir())
 
 
 @router.post("/snapshot")
-def create_verified_snapshot(
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> dict[str, Any]:
+def create_verified_snapshot() -> dict[str, Any]:
     """Create a verified history snapshot of memory.db, log, and fingerprint."""
     try:
-        return create_snapshot(data_dir)
+        return create_snapshot(get_data_dir())
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -160,14 +155,13 @@ def create_verified_snapshot(
 
 
 @router.post("/snapshot/restore")
-def restore_verified_snapshot(
-    body: RestoreRequest | None = None,
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> dict[str, Any]:
+def restore_verified_snapshot(body: RestoreRequest | None = None) -> dict[str, Any]:
     """Verify and restore the latest (or specified) snapshot."""
     target_id = body.snapshot_id if body is not None else None
+    if target_id is not None and not SNAPSHOT_ID_PATTERN.fullmatch(target_id):
+        raise HTTPException(status_code=400, detail="Invalid snapshot_id format")
     try:
-        return restore_snapshot(data_dir, snapshot_id=target_id)
+        return restore_snapshot(get_data_dir(), snapshot_id=target_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -176,11 +170,9 @@ def restore_verified_snapshot(
 
 
 @router.post("/demo/tamper")
-def simulate_tamper(
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> dict[str, Any]:
+def simulate_tamper() -> dict[str, Any]:
     """Intentionally alter 1 character in memory_log.jsonl for tamper-detection demo."""
-    log_store = LogStore(data_dir)
+    log_store = LogStore(get_data_dir())
     if not log_store.log_path.is_file() or log_store.log_path.stat().st_size == 0:
         raise HTTPException(status_code=400, detail="No log entries available to tamper")
 
@@ -211,10 +203,9 @@ def simulate_tamper(
 
 
 @router.post("/demo/reset")
-def reset_demo_workspace(
-    data_dir: Path = Depends(get_data_dir),  # noqa: B008
-) -> dict[str, Any]:
+def reset_demo_workspace() -> dict[str, Any]:
     """Wipe workspace artifacts and re-seed the clean Acme Corp baseline."""
+    data_dir = get_data_dir()
     if data_dir.exists():
         for filename in WORKSPACE_FILES:
             try:
@@ -222,7 +213,7 @@ def reset_demo_workspace(
             except OSError as exc:
                 raise HTTPException(
                     status_code=500,
-                    detail="Unable to reset workspace; close processes using the database and retry",
+                    detail="Unable to reset workspace; close processes using the database",
                 ) from exc
         for dirname in WORKSPACE_DIRS:
             shutil.rmtree(data_dir / dirname, ignore_errors=True)
