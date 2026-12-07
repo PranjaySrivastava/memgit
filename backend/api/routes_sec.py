@@ -153,7 +153,10 @@ def create_verified_snapshot(
     try:
         return create_snapshot(data_dir)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to create snapshot: live log failed integrity verification",
+        ) from exc
 
 
 @router.post("/snapshot/restore")
@@ -166,7 +169,10 @@ def restore_verified_snapshot(
     try:
         return restore_snapshot(data_dir, snapshot_id=target_id)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to restore snapshot: snapshot missing or failed verification",
+        ) from exc
 
 
 @router.post("/demo/tamper")
@@ -179,9 +185,7 @@ def simulate_tamper(
         raise HTTPException(status_code=400, detail="No log entries available to tamper")
 
     lines = [
-        line
-        for line in log_store.log_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
+        line for line in log_store.log_path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
     if not lines:
         raise HTTPException(status_code=400, detail="No log entries available to tamper")
@@ -218,7 +222,7 @@ def reset_demo_workspace(
             except OSError as exc:
                 raise HTTPException(
                     status_code=500,
-                    detail=f"Unable to remove {filename} during reset: {exc}",
+                    detail="Unable to reset workspace; close processes using the database and retry",
                 ) from exc
         for dirname in WORKSPACE_DIRS:
             shutil.rmtree(data_dir / dirname, ignore_errors=True)
