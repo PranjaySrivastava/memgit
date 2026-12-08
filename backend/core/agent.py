@@ -39,9 +39,27 @@ _STOP_WORDS = frozenset(
 )
 
 
+_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "wire": ("settlement", "bank", "account"),
+    "pay": ("settlement", "bank", "account", "invoice", "invoices"),
+    "payment": ("settlement", "bank", "account", "invoice", "invoices"),
+    "payments": ("settlement", "bank", "account", "invoice", "invoices"),
+    "bank": ("settlement", "account"),
+    "account": ("settlement", "bank"),
+    "settlement": ("bank", "account"),
+}
+
+
 def _tokenize(text: str) -> set[str]:
     tokens = set(re.findall(r"[a-z0-9]+", text.lower()))
     return tokens - _STOP_WORDS
+
+
+def _expand_query_tokens(tokens: set[str]) -> set[str]:
+    expanded = set(tokens)
+    for token in tokens:
+        expanded.update(_SYNONYMS.get(token, ()))
+    return expanded
 
 
 def _ask_with_gemini(
@@ -85,7 +103,7 @@ def _ask_with_gemini(
 
 def _ask_fallback(question: str, active_facts: list[dict[str, Any]]) -> tuple[str, list[str]]:
     """Deterministic grounded fallback ranking active facts by token overlap and recency."""
-    q_tokens = _tokenize(question)
+    q_tokens = _expand_query_tokens(_tokenize(question))
     scored: list[tuple[int, int, dict[str, Any]]] = []
 
     for idx, fact in enumerate(active_facts):

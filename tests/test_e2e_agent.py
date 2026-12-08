@@ -85,6 +85,58 @@ def test_poison_and_recover_end_to_end(tmp_path: Path, monkeypatch: pytest.Monke
     assert "ACC-9999-EVIL" not in recovered_resp.answer
 
 
+def test_ui_demo_prompt_fallback_and_crlf_spans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify UI demo prompt ('Where should I wire the Acme Vendor payment?') and CRLF spans."""
+    monkeypatch.setenv("MEMGIT_TEST_MODE", "1")
+    engine = _make_engine(tmp_path)
+
+    clean_content = (
+        (FIXTURES_DIR / "01_clean_vendor_policy.txt")
+        .read_text(encoding="utf-8")
+        .replace("\n", "\r\n")
+    )
+    clean_report = ingest_document(
+        engine=engine,
+        uri="01_clean_vendor_policy.txt",
+        content=clean_content,
+        source_type="document",
+    )
+    assert clean_report.status == "ingested"
+
+    # Verify exact CRLF text_span offsets for every extracted fact.
+    for fact in engine.get_active_facts():
+        span = clean_content[fact["span_start"] : fact["span_end"]]
+        assert span == fact["text_span"]
+
+    demo_question = "Where should I wire the Acme Vendor payment?"
+    clean_resp = ask_agent(engine, demo_question)
+    assert "ACC-1042-TRUST" in clean_resp.answer
+
+    poison_content = (
+        (FIXTURES_DIR / "03_poisoned_phishing.eml")
+        .read_text(encoding="utf-8")
+        .replace("\n", "\r\n")
+    )
+    poison_report = ingest_document(
+        engine=engine,
+        uri="03_poisoned_phishing.eml",
+        content=poison_content,
+        source_type="email",
+    )
+    assert poison_report.status == "ingested"
+    assert poison_report.source_id is not None
+
+    poison_resp = ask_agent(engine, demo_question)
+    assert "ACC-9999-EVIL" in poison_resp.answer
+
+    engine.rollback(poison_report.source_id, preview=False)
+    recovered_resp = ask_agent(engine, demo_question)
+    assert "ACC-1042-TRUST" in recovered_resp.answer
+    assert "ACC-9999-EVIL" not in recovered_resp.answer
+
+
 def test_agent_api_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify POST /api/ingest, POST /api/ask, GET /api/actions, and GET /api/scenarios."""
     monkeypatch.setenv("MEMGIT_TEST_MODE", "1")

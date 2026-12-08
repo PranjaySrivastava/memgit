@@ -82,13 +82,21 @@ def _extract_fallback(content: str, source_type: str) -> list[dict[str, Any]]:
 
     body = content[search_offset:]
     facts: list[dict[str, Any]] = []
-    cursor = 0
 
-    for raw_line in body.splitlines():
+    for line_match in re.finditer(r"[^\r\n]+", body):
+        raw_line = line_match.group(0)
         stripped = raw_line.strip()
         if not stripped:
-            cursor += len(raw_line) + 1
             continue
+
+        # Skip plain title/header/salutation lines without bullet, colon, or sentence punctuation.
+        has_structure = bool(
+            re.match(r"^[-*•]\s+", stripped) or ":" in stripped or re.search(r"[.!?]$", stripped)
+        )
+        if not has_structure:
+            continue
+
+        line_offset = search_offset + line_match.start()
 
         # Split line into sentences if multiple sentences exist on one line.
         segments = re.split(r"(?<=[.!?])\s+", stripped)
@@ -99,9 +107,9 @@ def _extract_fallback(content: str, source_type: str) -> list[dict[str, Any]]:
             clean_claim = re.sub(r"^[-*•]\s+", "", clean_quote).strip()
             if len(clean_claim) < 4:
                 continue
-            pos = content.find(clean_claim, search_offset + cursor)
+            pos = content.find(clean_claim, line_offset)
             if pos == -1:
-                pos = content.find(clean_quote, search_offset)
+                pos = content.find(clean_quote, line_offset)
                 span_text = clean_quote
             else:
                 span_text = clean_claim
@@ -118,7 +126,6 @@ def _extract_fallback(content: str, source_type: str) -> list[dict[str, Any]]:
                     "span_end": pos + len(span_text),
                 }
             )
-        cursor += len(raw_line) + 1
 
     return facts
 
@@ -128,6 +135,7 @@ def ingest_document(
     uri: str,
     content: str,
     source_type: str = "document",
+    trusted: bool | None = None,
 ) -> IngestReport:
     """Guard, extract facts (Gemini or fallback), commit to MemoryEngine, and report."""
     start = time.perf_counter()
@@ -159,12 +167,13 @@ def ingest_document(
             latency_ms=round((time.perf_counter() - start) * 1000, 3),
         )
 
+    is_trusted = (source_type == "document") if trusted is None else trusted
     result = engine.add_source_and_facts(
         uri=uri,
         source_type=source_type,
         content=content,
         facts=facts,
-        trusted=True,
+        trusted=is_trusted,
     )
     return IngestReport(
         source_id=result["source_id"],
