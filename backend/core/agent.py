@@ -8,7 +8,7 @@ from typing import Any
 from backend.api.schemas import AgentResponse
 from backend.core.engine import MemoryEngine
 
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
 
 _STOP_WORDS = frozenset(
     {

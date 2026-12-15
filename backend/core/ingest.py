@@ -10,8 +10,8 @@ from backend.api.schemas import IngestReport
 from backend.core.engine import MemoryEngine
 from backend.core.guard import check_untrusted_input
 
-GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_EXTRACTOR_VERSION = "gemini-2.5-flash-v1"
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
+GEMINI_EXTRACTOR_VERSION = f"{GEMINI_MODEL}-v1"
 FALLBACK_EXTRACTOR_VERSION = "fallback-v1"
 
 
