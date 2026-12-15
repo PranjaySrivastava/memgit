@@ -13,7 +13,6 @@ from backend.api.routes_sec import get_data_dir, seed_baseline_if_empty
 from backend.api.routes_sec import router as sec_router
 from backend.api.schemas import HealthResponse
 
-
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 
 
