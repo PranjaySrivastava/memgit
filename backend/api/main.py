@@ -14,6 +14,16 @@ from backend.api.routes_sec import router as sec_router
 from backend.api.schemas import HealthResponse
 
 
+DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+def get_allowed_origins() -> list[str]:
+    """Return normalized CORS origins from CORS_ORIGINS, or localhost defaults."""
+    raw = os.environ.get("CORS_ORIGINS", "")
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    return origins or list(DEFAULT_CORS_ORIGINS)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Auto-seed clean Acme Corp baseline on startup when workspace is empty."""
@@ -33,7 +43,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
