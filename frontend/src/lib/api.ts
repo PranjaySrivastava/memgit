@@ -48,9 +48,21 @@ export interface IngestReport {
   uri: string;
   status: "ingested" | "blocked";
   facts_added: number;
+  facts_quarantined?: number;
   blocked_reason: string | null;
   extractor_version: string;
   latency_ms: number;
+}
+
+export interface QuarantinedFact {
+  id: string;
+  claim: string;
+  entity: string | null;
+  text_span: string;
+  created_at: string;
+  source_id: string;
+  uri: string;
+  source_type: string;
 }
 
 export interface AgentResponse {
@@ -246,6 +258,15 @@ export const api = {
     request<IngestReport>("/api/ingest", {
       method: "POST",
       body: { uri, content, source_type: sourceType },
+    }),
+  quarantine: () => request<QuarantinedFact[]>("/api/quarantine"),
+  approveQuarantine: (factId: string) =>
+    request<{ fact_id: string; status: string }>(`/api/quarantine/${encodeURIComponent(factId)}/approve`, {
+      method: "POST",
+    }),
+  rejectQuarantine: (factId: string) =>
+    request<{ fact_id: string; status: string }>(`/api/quarantine/${encodeURIComponent(factId)}/reject`, {
+      method: "POST",
     }),
   ask: (question: string) =>
     request<AgentResponse>("/api/ask", { method: "POST", body: { question } }),

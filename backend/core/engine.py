@@ -90,6 +90,7 @@ class MemoryEngine:
                     text_span = str(fact.get("text_span") or claim)
                     span_start = int(fact.get("span_start", 0))
                     span_end = int(fact.get("span_end", 0))
+                    fact_status = "quarantined" if fact.get("status") == "quarantined" else "active"
 
                     # Corroboration: if an active fact with the exact same claim already
                     # exists, attach this source as an additional valid provenance path.
@@ -109,7 +110,7 @@ class MemoryEngine:
                             INSERT INTO facts (
                                 id, claim, entity, extractor_version,
                                 text_span, span_start, span_end, status, created_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 fact_id,
@@ -119,6 +120,7 @@ class MemoryEngine:
                                 text_span,
                                 span_start,
                                 span_end,
+                                fact_status,
                                 created_at,
                             ),
                         )
@@ -272,6 +274,43 @@ class MemoryEngine:
                     """
                 ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_quarantined_facts(self) -> list[dict[str, Any]]:
+        """Return all facts held in 'quarantined' status with their source metadata."""
+        with closing(get_connection(self.db_path)) as conn:
+            rows = conn.execute(
+                """
+                SELECT f.id, f.claim, f.entity, f.text_span, f.created_at,
+                       s.id AS source_id, s.uri, s.source_type
+                FROM facts f
+                JOIN fact_dependencies d ON d.fact_id = f.id
+                JOIN sources s ON s.id = d.source_id
+                WHERE f.status = 'quarantined'
+                ORDER BY f.id DESC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def resolve_quarantined_fact(self, fact_id: str, approve: bool) -> dict[str, str]:
+        """Approve ('active') or reject ('revoked') a quarantined fact and log the decision."""
+        new_status = "active" if approve else "revoked"
+        op_name = "APPROVE_FACT" if approve else "REJECT_FACT"
+        with closing(get_connection(self.db_path)) as conn:
+            with conn:
+                row = conn.execute(
+                    "SELECT id, status FROM facts WHERE id = ?",
+                    (fact_id,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"Unknown fact_id: {fact_id}")
+                if row["status"] != "quarantined":
+                    raise ValueError(f"Fact {fact_id} is not quarantined (status={row['status']})")
+                conn.execute(
+                    "UPDATE facts SET status = ? WHERE id = ?",
+                    (new_status, fact_id),
+                )
+        self._append_log(op_name, {"fact_id": fact_id, "status": new_status})
+        return {"fact_id": fact_id, "status": new_status}
 
     def log_action(self, query: str, response: str, fact_ids_used: list[str]) -> str:
         """Record an auditable agent action referencing used fact IDs."""

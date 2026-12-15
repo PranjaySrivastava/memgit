@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from backend.api.routes_memory import get_memory_engine
@@ -106,3 +106,35 @@ def list_scenarios() -> list[dict[str, str]]:
             }
         )
     return scenarios
+
+
+@router.get("/quarantine")
+def list_quarantined(
+    engine: MemoryEngine = Depends(get_memory_engine),  # noqa: B008
+) -> list[dict[str, Any]]:
+    """List facts held in quarantine awaiting human approval or rejection."""
+    return engine.list_quarantined_facts()
+
+
+@router.post("/quarantine/{fact_id}/approve")
+def approve_quarantined_fact(
+    fact_id: str,
+    engine: MemoryEngine = Depends(get_memory_engine),  # noqa: B008
+) -> dict[str, str]:
+    """Approve a quarantined fact so it becomes active for agent queries."""
+    try:
+        return engine.resolve_quarantined_fact(fact_id, approve=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/quarantine/{fact_id}/reject")
+def reject_quarantined_fact(
+    fact_id: str,
+    engine: MemoryEngine = Depends(get_memory_engine),  # noqa: B008
+) -> dict[str, str]:
+    """Reject a quarantined fact so it is revoked and never used by the agent."""
+    try:
+        return engine.resolve_quarantined_fact(fact_id, approve=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

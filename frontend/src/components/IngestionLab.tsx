@@ -1,9 +1,9 @@
 "use client";
 
-import { FileText, Plus, ShieldAlert, ShieldCheck, Upload } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { AlertTriangle, Check, FileText, Plus, ShieldAlert, ShieldCheck, Upload, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 
-import { api, ApiError, errorMessage, type IngestReport, type SourceType } from "@/lib/api";
+import { api, ApiError, errorMessage, type IngestReport, type QuarantinedFact, type SourceType } from "@/lib/api";
 import { SCENARIOS, type Scenario } from "@/lib/scenarios";
 
 import { useCockpit } from "./CockpitProvider";
@@ -22,7 +22,7 @@ const CHIP_TONE: Record<Scenario["tone"], string> = {
 };
 
 export function IngestionLab() {
-  const { refresh, notify } = useCockpit();
+  const { refresh, notify, dataVersion } = useCockpit();
   const [uri, setUri] = useState("");
   const [sourceType, setSourceType] = useState<SourceType>("document");
   const [content, setContent] = useState("");
@@ -30,6 +30,21 @@ export function IngestionLab() {
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<IngestReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quarantined, setQuarantined] = useState<QuarantinedFact[]>([]);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .quarantine()
+      .then((items) => {
+        if (!cancelled) setQuarantined(items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [dataVersion]);
 
   const loadScenario = (s: Scenario) => {
     setUri(s.uri);
@@ -49,6 +64,9 @@ export function IngestionLab() {
       const result = await api.ingest(uri.trim(), content, sourceType);
       setReport(result);
       if (result.status === "blocked") notify("warning", `Blocked ${result.uri}: zero facts committed`);
+      else if ((result.facts_quarantined ?? 0) > 0) {
+        notify("warning", `Quarantined ${result.facts_quarantined} conflicting fact(s) from ${result.uri}`);
+      }
       await refresh();
     } catch (err) {
       setReport(null);
@@ -129,6 +147,58 @@ export function IngestionLab() {
         {busy && <div className="h-20 animate-pulse rounded-md bg-elevated" aria-label="Extracting facts" />}
         {!busy && error && <EndpointNotice message={error} />}
         {!busy && report && <ReportCard report={report} />}
+        {quarantined.length > 0 && (
+          <div role="alert" className="rounded-md border border-rebuilt/50 bg-rebuilt/10 p-3">
+            <p className="flex items-center gap-2 text-[13px] font-semibold text-rebuilt">
+              <AlertTriangle className="h-4 w-4" aria-hidden />
+              Quarantined Conflicts ({quarantined.length}) — Awaiting Approval
+            </p>
+            <ul className="mt-2 space-y-2">
+              {quarantined.map((q) => (
+                <li key={q.id} className="rounded border border-subtle bg-canvas p-2 text-xs">
+                  <p className="font-medium text-primary">{q.claim}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-secondary">
+                    {q.id} · {q.uri} ({q.source_type})
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      variant="primary"
+                      disabled={resolvingId === q.id}
+                      onClick={async () => {
+                        setResolvingId(q.id);
+                        try {
+                          await api.approveQuarantine(q.id);
+                          notify("success", `Approved ${q.id} into active memory`);
+                          await refresh();
+                        } finally {
+                          setResolvingId(null);
+                        }
+                      }}
+                    >
+                      <Check className="h-3 w-3" aria-hidden /> Approve
+                    </Button>
+                    <Button
+                      variant="danger"
+                      disabled={resolvingId === q.id}
+                      onClick={async () => {
+                        setResolvingId(q.id);
+                        try {
+                          await api.rejectQuarantine(q.id);
+                          notify("warning", `Rejected ${q.id}`);
+                          await refresh();
+                        } finally {
+                          setResolvingId(null);
+                        }
+                      }}
+                    >
+                      <X className="h-3 w-3" aria-hidden /> Reject
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </Card>
   );

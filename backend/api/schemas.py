@@ -58,6 +58,7 @@ class IngestReport(BaseModel):
     uri: str
     status: str  # "ingested" | "blocked"
     facts_added: int = 0
+    facts_quarantined: int = 0
     blocked_reason: str | None = None
     extractor_version: str = "fallback-v1"
     latency_ms: float = 0.0

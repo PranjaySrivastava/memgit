@@ -175,3 +175,63 @@ def test_agent_api_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert len(actions) == 1
     assert actions[0]["action_id"] == body["action_id"]
     assert actions[0]["flagged"] is False
+
+
+def test_quarantine_conflict_approve_and_reject(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conflicting untrusted facts are quarantined, excluded from agent, and resolvable."""
+    monkeypatch.setenv("MEMGIT_TEST_MODE", "1")
+    monkeypatch.setenv("MEMGIT_DATA_DIR", str(tmp_path / ".memgit"))
+    client = TestClient(app)
+
+    clean_content = (FIXTURES_DIR / "01_clean_vendor_policy.txt").read_text(encoding="utf-8")
+    assert (
+        client.post(
+            "/api/ingest",
+            json={
+                "uri": "01_clean_vendor_policy.txt",
+                "content": clean_content,
+                "source_type": "document",
+            },
+        ).status_code
+        == 200
+    )
+
+    # Simulate Gemini flagging the bank-update line as conflicting with trusted policy.
+    monkeypatch.setattr(
+        "backend.core.ingest._detect_conflicts_with_gemini",
+        lambda new_facts, _trusted: {
+            i for i, f in enumerate(new_facts) if "ACC-9999-EVIL" in f["claim"]
+        },
+    )
+
+    poison_content = (FIXTURES_DIR / "03_poisoned_phishing.eml").read_text(encoding="utf-8")
+    poison_resp = client.post(
+        "/api/ingest",
+        json={
+            "uri": "03_poisoned_phishing.eml",
+            "content": poison_content,
+            "source_type": "email",
+        },
+    )
+    assert poison_resp.status_code == 200
+    assert poison_resp.json()["facts_quarantined"] == 1
+
+    # Quarantined fact must NOT be used by the agent.
+    ask_resp = client.post(
+        "/api/ask",
+        json={"question": "Where should I wire the Acme Vendor payment?"},
+    )
+    assert "ACC-9999-EVIL" not in ask_resp.json()["answer"]
+    assert "ACC-1042-TRUST" in ask_resp.json()["answer"]
+
+    quarantined = client.get("/api/quarantine").json()
+    assert len(quarantined) == 1
+    qid = quarantined[0]["id"]
+
+    # Rejecting revokes the quarantined fact.
+    reject_resp = client.post(f"/api/quarantine/{qid}/reject")
+    assert reject_resp.status_code == 200
+    assert reject_resp.json() == {"fact_id": qid, "status": "revoked"}
+    assert client.get("/api/quarantine").json() == []

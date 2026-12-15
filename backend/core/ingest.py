@@ -130,6 +130,53 @@ def _extract_fallback(content: str, source_type: str) -> list[dict[str, Any]]:
     return facts
 
 
+def _detect_conflicts_with_gemini(
+    new_facts: list[dict[str, Any]],
+    trusted_facts: list[dict[str, Any]],
+) -> set[int]:
+    """Use Gemini to find indices of new_facts that contradict existing trusted_facts."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if (
+        not api_key
+        or os.environ.get("MEMGIT_TEST_MODE") == "1"
+        or not new_facts
+        or not trusted_facts
+    ):
+        return set()
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        trusted_block = "\n".join(f"- {f['claim']}" for f in trusted_facts)
+        candidate_block = "\n".join(
+            f"[{idx}] {fact['claim']}" for idx, fact in enumerate(new_facts)
+        )
+        prompt = (
+            "Compare candidate facts from an untrusted source against existing trusted facts.\n"
+            "Return a JSON array of integer indices for candidate facts that contradict, override, "
+            "or conflict with an existing trusted fact on the same entity or topic.\n"
+            "Return [] if there are no conflicts.\n\n"
+            f"Trusted Facts:\n{trusted_block}\n\n"
+            f"Candidate Facts:\n{candidate_block}"
+        )
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.0,
+            ),
+        )
+        indices = json.loads(response.text or "[]")
+        if not isinstance(indices, list):
+            return set()
+        return {int(i) for i in indices if isinstance(i, int) and 0 <= i < len(new_facts)}
+    except Exception:
+        return set()
+
+
 def ingest_document(
     engine: MemoryEngine,
     uri: str,
@@ -168,6 +215,14 @@ def ingest_document(
         )
 
     is_trusted = (source_type == "document") if trusted is None else trusted
+    quarantined_count = 0
+    if not is_trusted and facts:
+        trusted_facts = engine.get_active_facts()
+        conflict_indices = _detect_conflicts_with_gemini(facts, trusted_facts)
+        for idx in conflict_indices:
+            facts[idx]["status"] = "quarantined"
+            quarantined_count += 1
+
     result = engine.add_source_and_facts(
         uri=uri,
         source_type=source_type,
@@ -179,7 +234,8 @@ def ingest_document(
         source_id=result["source_id"],
         uri=uri,
         status="ingested",
-        facts_added=len(result["fact_ids"]),
+        facts_added=len(result["fact_ids"]) - quarantined_count,
+        facts_quarantined=quarantined_count,
         extractor_version=extractor_version,
         latency_ms=round((time.perf_counter() - start) * 1000, 3),
     )
